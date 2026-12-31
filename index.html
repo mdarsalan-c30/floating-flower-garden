@@ -222,38 +222,92 @@ for (let i = 0; i < BUTTERFLIES; i++) {
   scene.add(m); bf.push(m);
 }
 
-// ---------------------------------------------------------------- flowers that float into a picture
+// ---------------------------------------------------------------- flowers that float into a crisp pixel dot-dot picture
 let petals = null;
 function buildPicture(img) {
-  if (petals) { scene.remove(petals); petals.geometry.dispose(); }
-  const c = document.createElement('canvas'), W = 120, H = Math.round(120 * img.height / img.width), PIC = 6;
-  c.width = W; c.height = H; const x = c.getContext('2d'); x.drawImage(img, 0, 0, W, H); const px = x.getImageData(0, 0, W, H).data;
-  const p = [], from = [], cl = [], d = [];
-  for (let n = 0; n < PHOTO_PETALS; n++) {
-    const u = Math.random(), v = Math.random(), i = (Math.floor(v * H) * W + Math.floor(u * W)) * 4;
-    const k = (px[i] + px[i + 1] + px[i + 2]) / 765; if (k < 0.08) continue;   // skip dark background
-    p.push((u - 0.5) * PIC * W / H, 1 + (1 - v) * PIC, 0);
-    from.push((Math.random() - 0.5) * HEART_SIZE * 2, 0.3, (Math.random() - 0.5) * HEART_SIZE * 2);
-    cl.push(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255); d.push(0.1 + k * 0.06, Math.floor(Math.random() * 4), Math.random(), 0);
+  if (petals) {
+    scene.remove(petals);
+    petals.geometry.dispose();
+    petals.material.dispose();
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aFrom', new THREE.Float32BufferAttribute(from, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3)); g.setAttribute('aDat', new THREE.Float32BufferAttribute(d, 4));
-  petals = new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: { ...U, uGo: { value: 0 } }, vertexColors: true, transparent: true, depthWrite: false,
-    vertexShader: `attribute vec3 aFrom; attribute vec4 aDat; uniform float uTime, uScale, uGo; varying vec3 vCol; varying vec2 vCell;
+  const c = document.createElement('canvas');
+  const maxDim = 112;                                // uniform dot grid resolution (sharp & fast)
+  const ratio = img.width / img.height;
+  const W = ratio >= 1 ? maxDim : Math.max(40, Math.round(maxDim * ratio));
+  const H = ratio >= 1 ? Math.max(40, Math.round(maxDim / ratio)) : maxDim;
+  c.width = W; c.height = H;
+  const x = c.getContext('2d');
+  x.imageSmoothingEnabled = true;
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(img, 0, 0, W, H);
+  const px = x.getImageData(0, 0, W, H).data;
+
+  const maxW = 7.4, maxH = 6.0;
+  const step = Math.min(maxW / W, maxH / H);
+  const picW = W * step, picH = H * step;
+  const centerY = 3.9;
+
+  const srgbToLin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const p = [], from = [], cl = [], d = [];
+  for (let gy = 0; gy < H; gy++) {
+    for (let gx = 0; gx < W; gx++) {
+      const i = (gy * W + gx) * 4;
+      const a = px[i + 3] / 255;
+      if (a < 0.2) continue;                         // skip transparent pixels
+      const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255;
+      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      if (lum < 0.025) continue;                     // skip pure black background only
+
+      const pxX = (gx + 0.5 - W / 2) * step;
+      const pxY = centerY + (H / 2 - gy - 0.5) * step;
+      p.push(pxX, pxY, 0);
+      from.push((Math.random() - 0.5) * HEART_SIZE * 2, 0.3, (Math.random() - 0.5) * HEART_SIZE * 2);
+
+      // Convert sRGB to linear so OutputPass renders true skin tones, eyes & hair
+      cl.push(srgbToLin(r), srgbToLin(g), srgbToLin(b));
+      const dotSize = step * (0.72 + 0.24 * lum);    // crisp pixel dot-dot grid spacing
+      const order = (gx / W) * 0.45 + Math.random() * 0.55;
+      d.push(dotSize, 0, order, lum);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  geo.setAttribute('aFrom', new THREE.Float32BufferAttribute(from, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(cl, 3));
+  geo.setAttribute('aDat', new THREE.Float32BufferAttribute(d, 4));
+
+  petals = new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms: { ...U, uGo: { value: 0 } },
+    vertexColors: true,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `attribute vec3 aFrom; attribute vec4 aDat; uniform float uTime, uScale, uGo; varying vec3 vCol; varying float vGo;
       void main(){
-        float w = smoothstep(aDat.z * 0.5, aDat.z * 0.5 + 0.5, uGo);
-        vec3 P = mix(aFrom + vec3(0., w * 4., 0.), position, w * w);
-        P.z += sin(position.x * 1.2 - uTime * 2.) * 0.25 * w;            // the picture floats like a wave
-        vec4 mv = modelViewMatrix * vec4(P, 1.); gl_Position = projectionMatrix * mv;
-        gl_PointSize = min(aDat.x * uScale / -mv.z, 40.); vCol = color; vCell = vec2(mod(aDat.y, 2.), floor(aDat.y / 2.));
+        float w = smoothstep(aDat.z * 0.45, aDat.z * 0.45 + 0.55, uGo);
+        vec3 P = mix(aFrom + vec3(0., sin(w * 3.14159) * 3.2, 0.), position, w * w);
+        P.z += sin(position.x * 0.9 - uTime * 1.4) * 0.045 * w;            // very subtle wave so face stays crisp
+        vec4 mv = modelViewMatrix * vec4(P, 1.);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aDat.x * uScale / -mv.z, 1.5, 18.);
+        vCol = color;
+        vGo = w;
       }`,
-    fragmentShader: `uniform sampler2D uTex; varying vec3 vCol; varying vec2 vCell;
-      void main(){ vec4 t = texture2D(uTex, (vCell + vec2(gl_PointCoord.x, 1. - gl_PointCoord.y)) / 2.); if (t.a < 0.05) discard;
-        gl_FragColor = vec4(vCol * t.rgb * 0.8, t.a); }`,
+    fragmentShader: `varying vec3 vCol; varying float vGo;
+      void main(){
+        vec2 c = gl_PointCoord - 0.5;
+        float dist = length(c);
+        if (dist > 0.47) discard;                                          // crisp round pixel dot
+        float edge = 1.0 - smoothstep(0.32, 0.47, dist);
+        // Balanced brightness stays below bloom washout so facial features pop
+        vec3 col = min(vCol * 1.05, vec3(0.95)) * mix(1.1, 0.95, vGo);
+        gl_FragColor = vec4(col, edge * mix(0.84, 0.98, vGo));
+      }`,
   }));
-  scene.add(petals); start = performance.now(); controls.enabled = false;
+  petals.userData = { picW, picH, centerY };
+  scene.add(petals);
+  start = performance.now();
+  controls.enabled = false;
   if (typeof wishEl !== 'undefined') wishEl.classList.remove('show', 'compact');
 }
 document.getElementById('photo').onchange = (e) => {
@@ -466,11 +520,21 @@ renderer.setAnimationLoop(() => {
   const t = (now - start) / 1000, T = now / 1000; U.uTime.value = T;
   const END = SPIRAL_TIME + (petals ? 3 : 0);
   if (t < SPIRAL_TIME) cameraAt(t);
-  else if (t < END) {                          // rise up and look at the floating picture
+  else if (t < END) {                          // rise up and frame the pixel dot-dot picture
     cameraAt(SPIRAL_TIME); const k = (t - SPIRAL_TIME) / 3, e = k * k * (3 - 2 * k);
-    camera.position.lerp(new THREE.Vector3(0, 4, 12), e); camera.lookAt(0, 0.4 + 3.6 * e, 0);
+    const { picW, picH, centerY } = petals.userData;
+    const fovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const dist = Math.max(10.8, picH / (2 * fovTan * 0.62), picW / (2 * fovTan * camera.aspect * 0.84));
+    camera.position.lerp(new THREE.Vector3(0, centerY, dist), e);
+    camera.lookAt(0, 0.4 + (centerY - 0.4) * e, 0);
   } else if (!controls.enabled) {
-    if (petals) { camera.position.set(0, 4, 12); controls.target.set(0, 4, 0); } else controls.target.set(0, 0.4, 0);
+    if (petals) {
+      const { picW, picH, centerY } = petals.userData;
+      const fovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const dist = Math.max(10.8, picH / (2 * fovTan * 0.62), picW / (2 * fovTan * camera.aspect * 0.84));
+      camera.position.set(0, centerY, dist);
+      controls.target.set(0, centerY, 0);
+    } else controls.target.set(0, 0.4, 0);
     controls.enabled = true;
   }
   if (t > 2.6) wishEl.classList.add('show');
