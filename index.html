@@ -17,7 +17,10 @@
 
   #wish { position: fixed; left: 50%; top: 11vh; transform: translate(-50%, 18px); z-index: 3; text-align: center; width: min(92vw, 720px); pointer-events: none; opacity: 0; transition: opacity 1.6s ease, transform 1.6s cubic-bezier(.22, 1, .36, 1), top 1s ease; }
   #wish.show { opacity: 1; transform: translate(-50%, 0); }
-  #wish.compact { top: 54px; transform: translate(-50%, 0) scale(0.76); }
+  #wish.compact { top: 54px; transform: translate(-50%, 0); display: flex; align-items: baseline; justify-content: center; gap: 12px; width: min(94vw, 680px); }
+  #wish.compact #wish-kicker, #wish.compact #wish-msg { display: none; }
+  #wish.compact #wish-title { font-size: clamp(26px, 4.4vw, 40px); line-height: 1; }
+  #wish.compact #wish-year { font-size: clamp(16px, 2.6vw, 22px); letter-spacing: 0.25em; padding-left: 0.25em; margin: 0; }
   #wish-kicker { font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(13px, 2vw, 17px); letter-spacing: 0.28em; text-transform: uppercase; color: #ffe5b4; text-shadow: 0 0 16px rgba(255, 198, 120, 0.55); margin-bottom: 4px; }
   #wish-title { margin: 0; font-family: "Great Vibes", "Cormorant Garamond", Georgia, cursive; font-weight: 400; font-size: clamp(46px, 9.5vw, 90px); line-height: 1.05; background: linear-gradient(120deg, #fff6df 12%, #ffd27d 38%, #ff9ad5 62%, #fff6df 88%); background-size: 220% auto; -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 22px rgba(255, 168, 214, 0.42)) drop-shadow(0 0 42px rgba(255, 196, 102, 0.26)); animation: shimmer 7s linear infinite; }
   #wish-year { font-family: "Cormorant Garamond", Georgia, serif; font-weight: 600; font-size: clamp(22px, 4.2vw, 36px); letter-spacing: 0.42em; padding-left: 0.42em; color: #ffd98a; text-shadow: 0 0 18px rgba(255, 198, 90, 0.72), 0 0 36px rgba(255, 118, 178, 0.45); margin: 2px 0 8px; }
@@ -231,10 +234,10 @@ function buildPicture(img) {
     petals.material.dispose();
   }
   const c = document.createElement('canvas');
-  const maxDim = 112;                                // uniform dot grid resolution (sharp & fast)
+  const maxDim = 128;                                // crisp high-clarity dot matrix grid
   const ratio = img.width / img.height;
-  const W = ratio >= 1 ? maxDim : Math.max(40, Math.round(maxDim * ratio));
-  const H = ratio >= 1 ? Math.max(40, Math.round(maxDim / ratio)) : maxDim;
+  const W = ratio >= 1 ? maxDim : Math.max(48, Math.round(maxDim * ratio));
+  const H = ratio >= 1 ? Math.max(48, Math.round(maxDim / ratio)) : maxDim;
   c.width = W; c.height = H;
   const x = c.getContext('2d');
   x.imageSmoothingEnabled = true;
@@ -242,10 +245,10 @@ function buildPicture(img) {
   x.drawImage(img, 0, 0, W, H);
   const px = x.getImageData(0, 0, W, H).data;
 
-  const maxW = 7.4, maxH = 6.0;
+  const maxW = 6.6, maxH = 5.2;
   const step = Math.min(maxW / W, maxH / H);
   const picW = W * step, picH = H * step;
-  const centerY = 3.9;
+  const centerY = 4.55;                              // floats cleanly above garden flowers & butterflies
 
   const srgbToLin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   const p = [], from = [], cl = [], d = [];
@@ -256,7 +259,7 @@ function buildPicture(img) {
       if (a < 0.2) continue;                         // skip transparent pixels
       const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255;
       const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      if (lum < 0.025) continue;                     // skip pure black background only
+      if (lum < 0.02) continue;                      // keep dark hair/eyes visible; skip pure black only
 
       const pxX = (gx + 0.5 - W / 2) * step;
       const pxY = centerY + (H / 2 - gy - 0.5) * step;
@@ -265,7 +268,7 @@ function buildPicture(img) {
 
       // Convert sRGB to linear so OutputPass renders true skin tones, eyes & hair
       cl.push(srgbToLin(r), srgbToLin(g), srgbToLin(b));
-      const dotSize = step * (0.72 + 0.24 * lum);    // crisp pixel dot-dot grid spacing
+      const dotSize = step * (0.80 + 0.14 * lum);    // tight uniform pixel dot-dot grid
       const order = (gx / W) * 0.45 + Math.random() * 0.55;
       d.push(dotSize, 0, order, lum);
     }
@@ -285,11 +288,11 @@ function buildPicture(img) {
     vertexShader: `attribute vec3 aFrom; attribute vec4 aDat; uniform float uTime, uScale, uGo; varying vec3 vCol; varying float vGo;
       void main(){
         float w = smoothstep(aDat.z * 0.45, aDat.z * 0.45 + 0.55, uGo);
-        vec3 P = mix(aFrom + vec3(0., sin(w * 3.14159) * 3.2, 0.), position, w * w);
-        P.z += sin(position.x * 0.9 - uTime * 1.4) * 0.045 * w;            // very subtle wave so face stays crisp
+        vec3 P = mix(aFrom + vec3(0., sin(w * 3.14159) * 3.0, 0.), position, w * w);
+        P.z += sin(position.x * 0.9 - uTime * 1.4) * 0.03 * w;             // ultra-gentle shimmer, zero face distortion
         vec4 mv = modelViewMatrix * vec4(P, 1.);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(aDat.x * uScale / -mv.z, 1.5, 18.);
+        gl_PointSize = clamp(aDat.x * uScale / -mv.z, 1.8, 16.);
         vCol = color;
         vGo = w;
       }`,
@@ -297,11 +300,11 @@ function buildPicture(img) {
       void main(){
         vec2 c = gl_PointCoord - 0.5;
         float dist = length(c);
-        if (dist > 0.47) discard;                                          // crisp round pixel dot
-        float edge = 1.0 - smoothstep(0.32, 0.47, dist);
-        // Balanced brightness stays below bloom washout so facial features pop
-        vec3 col = min(vCol * 1.05, vec3(0.95)) * mix(1.1, 0.95, vGo);
-        gl_FragColor = vec4(col, edge * mix(0.84, 0.98, vGo));
+        if (dist > 0.46) discard;                                          // razor-crisp circular pixel dot
+        float edge = 1.0 - smoothstep(0.36, 0.46, dist);
+        // Cap strictly below UnrealBloomPass threshold (0.75) so white backgrounds never glare over the face
+        vec3 col = min(vCol * 0.72, vec3(0.68));
+        gl_FragColor = vec4(col, edge * mix(0.88, 1.0, vGo));
       }`,
   }));
   petals.userData = { picW, picH, centerY };
@@ -524,16 +527,16 @@ renderer.setAnimationLoop(() => {
     cameraAt(SPIRAL_TIME); const k = (t - SPIRAL_TIME) / 3, e = k * k * (3 - 2 * k);
     const { picW, picH, centerY } = petals.userData;
     const fovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    const dist = Math.max(10.8, picH / (2 * fovTan * 0.62), picW / (2 * fovTan * camera.aspect * 0.84));
-    camera.position.lerp(new THREE.Vector3(0, centerY, dist), e);
-    camera.lookAt(0, 0.4 + (centerY - 0.4) * e, 0);
+    const dist = Math.max(12.2, picH / (2 * fovTan * 0.54), picW / (2 * fovTan * camera.aspect * 0.84));
+    camera.position.lerp(new THREE.Vector3(0, centerY - 0.1, dist), e);
+    camera.lookAt(0, 0.4 + (centerY - 0.2) * e, 0);
   } else if (!controls.enabled) {
     if (petals) {
       const { picW, picH, centerY } = petals.userData;
       const fovTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      const dist = Math.max(10.8, picH / (2 * fovTan * 0.62), picW / (2 * fovTan * camera.aspect * 0.84));
-      camera.position.set(0, centerY, dist);
-      controls.target.set(0, centerY, 0);
+      const dist = Math.max(12.2, picH / (2 * fovTan * 0.54), picW / (2 * fovTan * camera.aspect * 0.84));
+      camera.position.set(0, centerY - 0.1, dist);
+      controls.target.set(0, centerY + 0.2, 0);
     } else controls.target.set(0, 0.4, 0);
     controls.enabled = true;
   }
